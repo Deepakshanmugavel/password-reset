@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
 
 const API = import.meta.env.VITE_API_URL;
@@ -18,8 +18,10 @@ export default function ResetPassword() {
       .get(`${API}/reset-password/${token}`)
       .then(() => setValid(true))
       .catch((err) => {
+        const text = err.response?.data?.message || 'Invalid link';
         setValid(false);
-        setAlert({ type: 'danger', text: err.response?.data?.message || 'Invalid link' });
+        setAlert({ type: 'danger', text });
+        if (text.includes('expired')) window.alert(text); // expiry alert for the user
       });
   }, [token]);
 
@@ -36,7 +38,7 @@ export default function ResetPassword() {
     } catch (err) {
       const text = err.response?.data?.message || 'Something went wrong';
       setAlert({ type: 'danger', text });
-      if (text.includes('expired')) window.alert(text); // expiry alert for the user
+      if (text.includes('expired')) window.alert(text);
     }
   };
 
@@ -70,10 +72,13 @@ export default function ResetPassword() {
             <button className="btn btn-success w-100">Change Password</button>
           </form>
         )}
+        {done && (
+          <Link to="/login" className="btn btn-primary w-100">Go to Login</Link>
+        )}
         {valid === false && (
-          <a href="/forgot-password" className="btn btn-outline-primary w-100">
+          <Link to="/forgot-password" className="btn btn-outline-primary w-100">
             Request a new link
-          </a>
+          </Link>
         )}
       </div>
     </div>

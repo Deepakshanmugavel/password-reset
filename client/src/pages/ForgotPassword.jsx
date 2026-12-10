@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
 
 const API = import.meta.env.VITE_API_URL;
@@ -35,7 +36,7 @@ export default function ForgotPassword() {
             <input
               type="email"
               className="form-control"
-              placeholder="Enter your email"
+              placeholder="Enter your registered email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -45,6 +46,9 @@ export default function ForgotPassword() {
             {loading ? 'Sending...' : 'Send Reset Link'}
           </button>
         </form>
+        <p className="text-center mt-3 mb-0">
+          <Link to="/login">Back to Login</Link>
+        </p>
       </div>
     </div>
   );

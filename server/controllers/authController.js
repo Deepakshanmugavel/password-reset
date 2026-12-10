@@ -1,34 +1,62 @@
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const sendEmail = require('../utils/sendEmail');
 
-const RESET_EXPIRY_MS = 15 * 60 * 1000; // 15 minutes
+const RESET_EXPIRY_MS = 15 * 60 * 1000; // reset link is valid for 15 minutes
 
-// Register (used to create a test user)
+// Register a new user
 exports.register = async (req, res) => {
   try {
     const { name, email, password } = req.body;
-    if (await User.findOne({ email })) {
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: 'Name, email and password are required' });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    }
+    if (await User.findOne({ email: email.toLowerCase() })) {
       return res.status(400).json({ message: 'User already exists' });
     }
     const hashed = await bcrypt.hash(password, 10);
     await User.create({ name, email, password: hashed });
-    res.status(201).json({ message: 'Registered successfully' });
+    res.status(201).json({ message: 'Registered successfully. Please login.' });
   } catch (err) {
+    console.error(err);
     res.status(500).json({ message: 'Server error' });
   }
 };
 
-// Login (used to confirm the new password works)
+// Login and return a JWT
 exports.login = async (req, res) => {
   try {
     const { email, password } = req.body;
-    const user = await User.findOne({ email });
-    if (!user || !(await bcrypt.compare(password, user.password))) {
-      return res.status(400).json({ message: 'Invalid credentials' });
+    if (!email || !password) {
+      return res.status(400).json({ message: 'Email and password are required' });
     }
-    res.json({ message: 'Login successful' });
+    const user = await User.findOne({ email: email.toLowerCase() });
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+      return res.status(400).json({ message: 'Invalid email or password' });
+    }
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '1d' });
+    res.json({
+      message: 'Login successful',
+      token,
+      user: { id: user._id, name: user.name, email: user.email },
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+// Return the logged-in user (protected route)
+exports.me = async (req, res) => {
+  try {
+    const user = await User.findById(req.userId).select('name email');
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    res.json({ user });
   } catch (err) {
     res.status(500).json({ message: 'Server error' });
   }
@@ -37,7 +65,8 @@ exports.login = async (req, res) => {
 // Step 1: user enters email -> generate random string and email the link
 exports.forgotPassword = async (req, res) => {
   try {
-    const user = await User.findOne({ email: req.body.email });
+    const email = (req.body.email || '').toLowerCase();
+    const user = await User.findOne({ email });
     if (!user) return res.status(404).json({ message: 'User not found' });
 
     const token = crypto.randomBytes(32).toString('hex');
@@ -49,8 +78,9 @@ exports.forgotPassword = async (req, res) => {
     await sendEmail({
       to: user.email,
       subject: 'Password Reset Request',
-      html: `<p>Click the link below to reset your password. It expires in 15 minutes.</p>
-             <a href="${link}">${link}</a>`,
+      html: `<p>Hi ${user.name},</p>
+             <p>Click the link below to reset your password. It expires in 15 minutes.</p>
+             <p><a href="${link}">${link}</a></p>`,
     });
     res.json({ message: 'Password reset link sent to your email' });
   } catch (err) {
@@ -76,13 +106,17 @@ exports.verifyToken = async (req, res) => {
 // Step 3: save the new password and clear the random string
 exports.resetPassword = async (req, res) => {
   try {
+    const { password } = req.body;
+    if (!password || password.length < 6) {
+      return res.status(400).json({ message: 'Password must be at least 6 characters' });
+    }
     const user = await User.findOne({ resetToken: req.params.token });
     if (!user) return res.status(400).json({ message: 'Invalid reset link' });
     if (user.resetTokenExpiry < Date.now()) {
       return res.status(400).json({ message: 'Reset link has expired' });
     }
 
-    user.password = await bcrypt.hash(req.body.password, 10);
+    user.password = await bcrypt.hash(password, 10);
     user.resetToken = undefined;
     user.resetTokenExpiry = undefined;
     await user.save();
